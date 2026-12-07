@@ -10,7 +10,7 @@
 {"type":"Feature","properties":{"label":"Barelas Bridge"},"geometry":{"type":"Point","coordinates":[-106.659379,35.069514]}},
 {"type":"Feature","properties":{"label":"San Jose School"},"geometry":{"type":"Point","coordinates":[-106.648917,35.061927]}},
 {"type":"Feature","properties":{"label":"Santa Fe Tie Yards"},"geometry":{"type":"Point","coordinates":[-106.653189,35.039638]}},
-{"type":"Feature","properties":{"label":"Conoco Oil Co. Refinary"},"geometry":{"type":"Point","coordinates":[-106.657465,35.043529]}},
+{"type":"Feature","properties":{"label":"Conoco Oil Co. Refinery"},"geometry":{"type":"Point","coordinates":[-106.657465,35.043529]}},
 {"type":"Feature","properties":{"label":"Industrial School"},"geometry":{"type":"Point","coordinates":[-106.662148,35.013896]}},
 {"type":"Feature","properties":{"label":"Kinney"},"geometry":{"type":"Point","coordinates":[-106.658976,35.013557]}},
 {"type":"Feature","properties":{"label":"Mountain View School"},"geometry":{"type":"Point","coordinates":[-106.663992,35.001187]}},
