@@ -1,0 +1,29 @@
+{
+"type": "FeatureCollection",
+"name": "landmarks",
+"xy_coordinate_resolution": 1e-06,
+"features": [
+{"type":"Feature","properties":{"label":"US Indian School"},"geometry":{"type":"Point","coordinates":[-106.655306,35.10906]}},
+{"type":"Feature","properties":{"label":"Menaul School"},"geometry":{"type":"Point","coordinates":[-106.638713,35.111183]}},
+{"type":"Feature","properties":{"label":"Old Town Bridge"},"geometry":{"type":"Point","coordinates":[-106.680795,35.089522]}},
+{"type":"Feature","properties":{"label":"Conservancy Beach"},"geometry":{"type":"Point","coordinates":[-106.673912,35.086215]}},
+{"type":"Feature","properties":{"label":"Barelas Bridge"},"geometry":{"type":"Point","coordinates":[-106.659379,35.069514]}},
+{"type":"Feature","properties":{"label":"San Jose School"},"geometry":{"type":"Point","coordinates":[-106.648917,35.061927]}},
+{"type":"Feature","properties":{"label":"Santa Fe Tie Yards"},"geometry":{"type":"Point","coordinates":[-106.653189,35.039638]}},
+{"type":"Feature","properties":{"label":"Conoco Oil Co. Refinary"},"geometry":{"type":"Point","coordinates":[-106.657465,35.043529]}},
+{"type":"Feature","properties":{"label":"Industrial School"},"geometry":{"type":"Point","coordinates":[-106.662148,35.013896]}},
+{"type":"Feature","properties":{"label":"Mountain View School"},"geometry":{"type":"Point","coordinates":[-106.658976,35.013557]}},
+{"type":"Feature","properties":{"label":"Hahn Station"},"geometry":{"type":"Point","coordinates":[-106.663992,35.001187]}},
+{"type":"Feature","properties":{"label":"Alameda Bridge"},"geometry":{"type":"Point","coordinates":[-106.635457,35.13248]}},
+{"type":"Feature","properties":{"label":"KOB Radio Transmitter"},"geometry":{"type":"Point","coordinates":[-106.642612,35.196457]}},
+{"type":"Feature","properties":{"label":"Bear Canyon Arroyo"},"geometry":{"type":"Point","coordinates":[-106.609349,35.200789]}},
+{"type":"Feature","properties":{"label":"Nazareth Sanatorium"},"geometry":{"type":"Point","coordinates":[-106.593888,35.147472]}},
+{"type":"Feature","properties":{"label":"Embudo Arroyo"},"geometry":{"type":"Point","coordinates":[-106.611859,35.10884]}},
+{"type":"Feature","properties":{"label":"US Indian Hospital"},"geometry":{"type":"Point","coordinates":[-106.615734,35.088768]}},
+{"type":"Feature","properties":{"label":"University of New Mexico"},"geometry":{"type":"Point","coordinates":[-106.621439,35.081983]}},
+{"type":"Feature","properties":{"label":"Hicks Dairy"},"geometry":{"type":"Point","coordinates":[-106.599264,35.018428]}},
+{"type":"Feature","properties":{"label":"Albuquerque Landing Field"},"geometry":{"type":"Point","coordinates":[-106.553723,35.050544]}},
+{"type":"Feature","properties":{"label":"US Veterans Hospital"},"geometry":{"type":"Point","coordinates":[-106.583214,35.054143]}},
+{"type":"Feature","properties":{"label":"Highway 366"},"geometry":{"type":"Point","coordinates":[-106.574376,35.076463]}}
+]
+}
