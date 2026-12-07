@@ -1,0 +1,5 @@
+# local test pages and scratch, not part of the site
+test/
+*.aux.xml
+Thumbs.db
+desktop.ini

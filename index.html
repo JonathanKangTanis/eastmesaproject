@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>East Mesa Project</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Fully static site: all libraries, fonts and data are served from this folder (relative paths). -->
+<link rel="stylesheet" href="lib/maplibre-gl-5.24.1.css">
+<script src="lib/maplibre-gl-5.24.1.js"></script>
+<script src="lib/pmtiles-4.5.0.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; }
+  #wrap { position: relative; width: 100%; height: 100%; isolation: isolate; }
+  #main, #overlay, #labels { position: absolute; inset: 0; }
+  /* Features: white vanishes, grey darkens the hillshade. */
+  #overlay { mix-blend-mode: multiply; pointer-events: none; opacity: 0.65; }
+  /* Labels: normal blend, on top, fully opaque. */
+  #labels { pointer-events: none; }
+  #panel { position: absolute; top: 10px; left: 10px; z-index: 10; background: rgba(255,255,255,.92);
+           padding: 10px 12px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.25); width: 240px; }
+  #panel h1 { font-size: 14px; margin: 0 0 6px; }
+  #panel label { display: block; margin: 4px 0; }
+  #panel input[type=range] { width: 100%; }
+  #panel .note { color: #666; font-size: 11px; margin-top: 6px; }
+  #legend { list-style: none; margin: 2px 0 8px 22px; padding: 0; font-size: 12px; color: #333; }
+  #legend li { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+  #legend svg { width: 28px; height: 12px; flex: none; }
+  #legend.off { opacity: .4; }
+  .maplibregl-ctrl-attrib-inner { font-size: 11px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="main"></div>
+  <div id="overlay"></div>
+  <div id="labels"></div>
+  <div id="panel">
+    <h1>East Mesa Project</h1>
+    <label><input type="checkbox" id="tg-f1934" checked> 1934 features</label>
+    <ul id="legend">
+      <li><svg viewBox="0 0 28 12"><line x1="2" y1="6" x2="26" y2="6" stroke="#1a1a1a" stroke-width="2.5" stroke-linecap="round"/></svg>Improved road</li>
+      <li><svg viewBox="0 0 28 12"><line x1="2" y1="6" x2="26" y2="6" stroke="#8b5a2b" stroke-width="2" stroke-dasharray="5 3"/></svg>Un-improved road</li>
+      <li><svg viewBox="0 0 28 12"><line x1="2" y1="6" x2="26" y2="6" stroke="#3a3000" stroke-width="4.5"/><line x1="2" y1="6" x2="26" y2="6" stroke="#f2c40c" stroke-width="2.5"/></svg>Railroad</li>
+      <li><svg viewBox="0 0 28 12"><line x1="2" y1="6" x2="26" y2="6" stroke="#1aa7a0" stroke-width="2" stroke-linecap="round"/></svg>Irrigation ditch</li>
+      <li><svg viewBox="0 0 28 12"><rect x="2" y="1.5" width="24" height="9" fill="#1aa7a0" fill-opacity=".55" stroke="#1aa7a0"/></svg>Rio Grande</li>
+      <li><svg viewBox="0 0 28 12"><rect x="2" y="1.5" width="24" height="9" fill="#d2b48c" stroke="#a88a5e"/></svg>River island</li>
+      <li><svg viewBox="0 0 28 12"><circle cx="14" cy="6" r="3.5" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>Structure</li>
+    </ul>
+    <label><input type="checkbox" id="tg-streets_water"> 2026 features</label>
+    <label>2026 features opacity <span id="opv">65%</span>
+      <input type="range" id="opacity" min="0" max="100" value="65"></label>
+  </div>
+</div>
+<script>
+// ---- paths: relative to this page, so it works at username.github.io/<repo>/ or locally ----
+// (MapLibre wants absolute URLs, so resolve against the page's folder.)
+const BASE = new URL('.', location.href).href;
+// Relief: data/geo/relief/abq_east_relief_combined_sm3_clip025.tif -> 3857, 4.5 m, WebP (scripts/web/build_site.ps1)
+const HS_URL = BASE + 'data/relief_east_3857.webp';
+const PM_URL = 'pmtiles://' + BASE + 'data/protomaps_abq_20261206.pmtiles';
+const GLYPHS = BASE + 'fonts/{fontstack}/{range}.pbf';
+// Corners of the EPSG:3857 relief image, in lon/lat (printed by build_site.ps1)
+const HS_W = -106.6987410, HS_E = -106.4952860, HS_N = 35.2513649, HS_S = 34.9972417;
+// Protomaps extract bbox = pan limits
+const PM_BOUNDS = [[-106.785, 34.965], [-106.470, 35.280]];
+
+// Start centred on the East Mesa (WEBMAP_PLAN.md §2)
+const START = { center: [-106.585, 35.095], zoom: 13 };
+
+// One string: MapLibre sorts separate attribution entries by length, which scrambles the order.
+const CREDITS = [
+  '1934 features and relief digitized from USGS 1:24,000 topographic quadrangles (1934), USGS Historical Topographic Map Collection',
+  '2026 features: <a href="https://protomaps.com" target="_blank">Protomaps</a> (build 2026-12-06), © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
+  'Fonts: Noto Sans',
+].join(' | ');
+
+// ---- 1934 digitized features (drawn in the main map, above the hillshade) ----
+// GeoJSON in EPSG:4326 from build_site.ps1; roads/irrigation/structures relabelled 26913 -> 6342 on read.
+const F = BASE + 'data/f1934_';
+const G_1934 = 'f1934';
+const TURQ = '#1aa7a0', TAN = '#d2b48c', PAVED = '#1a1a1a', UNPAVED = '#8b5a2b', RAIL = '#f2c40c';
+const lw = (a, b) => ['interpolate', ['linear'], ['zoom'], 11, a, 16, b];
+const F1934_SOURCES = {
+  f_river:   { type: 'geojson', data: F + 'riioGrande.geojson' },
+  f_islands: { type: 'geojson', data: F + 'rioIslands.geojson' },
+  f_irr:     { type: 'geojson', data: F + 'digitizedIrrigation.geojson' },
+  f_roads:   { type: 'geojson', data: F + 'digitizedRoads.geojson' },
+  f_struct:  { type: 'geojson', data: F + 'digitizedStructures.geojson' },
+};
+const mat = m => ['==', ['get', 'material'], m];
+const F1934_LAYERS = [
+  { id: 'f-river-fill', type: 'fill', source: 'f_river', paint: { 'fill-color': TURQ, 'fill-opacity': 0.55 } },
+  { id: 'f-river-line', type: 'line', source: 'f_river', paint: { 'line-color': TURQ, 'line-width': lw(0.6, 1.5) } },
+  { id: 'f-islands', type: 'fill', source: 'f_islands', paint: { 'fill-color': TAN, 'fill-outline-color': '#a88a5e' } },
+  { id: 'f-irrigation', type: 'line', source: 'f_irr', layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': TURQ, 'line-width': lw(1, 2.5) } },
+  { id: 'f-roads-unpaved', type: 'line', source: 'f_roads', filter: mat('unpaved'),
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint: { 'line-color': UNPAVED, 'line-width': lw(0.8, 2.5), 'line-dasharray': [3, 2] } },
+  { id: 'f-roads-paved', type: 'line', source: 'f_roads', filter: mat('paved'),
+    layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': PAVED, 'line-width': lw(1, 3) } },
+  // rail: dark casing under the yellow so it reads on the light hillshade
+  { id: 'f-rail-casing', type: 'line', source: 'f_roads', filter: mat('rail'),
+    layout: { 'line-join': 'round' }, paint: { 'line-color': '#3a3000', 'line-width': lw(2.7, 6) } },
+  { id: 'f-rail', type: 'line', source: 'f_roads', filter: mat('rail'),
+    layout: { 'line-join': 'round' }, paint: { 'line-color': RAIL, 'line-width': lw(1.5, 4) } },
+  // structures: small until z15 so dense blocks don't merge into a blob
+  { id: 'f-structures', type: 'circle', source: 'f_struct', minzoom: 12,
+    paint: { 'circle-color': '#ffffff', 'circle-stroke-color': '#000000',
+             'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 14, 1.4, 15, 2.2, 17, 4.5],
+             'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.3, 14, 0.5, 16, 1, 17, 1.2] } },
+].map(l => ({ ...l, metadata: { 'bareabq:group': G_1934 } }));
+
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol('pmtiles', protocol.tile);
+
+// ---- 1. main map: relief + 1934 features ----
+const main = new maplibregl.Map({
+  container: 'main',
+  style: {
+    version: 8,
+    sources: {
+      hs: { type: 'image', url: HS_URL,
+            coordinates: [[HS_W, HS_N], [HS_E, HS_N], [HS_E, HS_S], [HS_W, HS_S]] },
+      ...F1934_SOURCES
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': '#ffffff' } },
+      { id: 'hillshade', type: 'raster', source: 'hs', paint: { 'raster-fade-duration': 0 } },
+      ...F1934_LAYERS
+    ]
+  },
+  ...START,
+  maxBounds: PM_BOUNDS,
+  // All credits live in the (i) attribution button, collapsed by default.
+  attributionControl: { compact: true, customAttribution: CREDITS }
+});
+main.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
+main.addControl(new maplibregl.ScaleControl({ unit: 'imperial' }), 'bottom-left');
+
+// ---- shared bits ----
+const G_SW = 'streets_water', G_B = 'buildings';
+const grp = g => ({ 'bareabq:group': g });
+const kindIs = k => ['==', ['get', 'kind'], k];
+const pmSource = { type: 'vector', url: PM_URL };
+
+// ---- 2. feature overlay (multiply): Esri-"Outline"-like look, written from scratch ----
+const CASING = '#8c8c8c', FILL = '#ffffff';
+const fillW = {
+  highway:    ['interpolate', ['exponential', 1.6], ['zoom'], 10, 1.6, 13, 3.5, 16, 12],
+  major_road: ['interpolate', ['exponential', 1.6], ['zoom'], 10, 0.8, 13, 2.2, 16, 8],
+  minor_road: ['interpolate', ['exponential', 1.6], ['zoom'], 12, 0.3, 14, 1.4, 16, 4.5],
+};
+const CASE_EXTRA = 1.6; // casing = fill + ~2 px
+function casing(k, minzoom) {
+  const f = fillW[k], c = f.slice(0, 3);
+  for (let i = 3; i < f.length; i += 2) c.push(f[i], f[i + 1] + CASE_EXTRA);
+  return { id: 'road-casing-' + k, type: 'line', source: 'pm', 'source-layer': 'roads', minzoom, metadata: grp(G_SW),
+           filter: kindIs(k), layout: { 'line-cap': 'round', 'line-join': 'round' },
+           paint: { 'line-color': CASING, 'line-width': c } };
+}
+function fill(k, minzoom) {
+  return { id: 'road-fill-' + k, type: 'line', source: 'pm', 'source-layer': 'roads', minzoom, metadata: grp(G_SW),
+           filter: kindIs(k), layout: { 'line-cap': 'round', 'line-join': 'round' },
+           paint: { 'line-color': FILL, 'line-width': fillW[k] } };
+}
+const WATER_KINDS = ['literal', ['water', 'river', 'canal', 'stream', 'drain', 'ditch', 'lake', 'reservoir', 'basin', 'dock']];
+
+const overlayStyle = {
+  version: 8,
+  sources: { pm: pmSource },
+  layers: [
+    // no background layer: canvas stays transparent
+    { id: 'water-fill', type: 'fill', source: 'pm', 'source-layer': 'water', metadata: grp(G_SW),
+      filter: ['in', ['get', 'kind'], WATER_KINDS], paint: { 'fill-color': '#ffffff' } },
+    { id: 'water-outline', type: 'line', source: 'pm', 'source-layer': 'water', metadata: grp(G_SW),
+      filter: ['in', ['get', 'kind'], WATER_KINDS],
+      paint: { 'line-color': '#7a7a7a', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 16, 1.4] } },
+
+    { id: 'buildings-fill', type: 'fill', source: 'pm', 'source-layer': 'buildings', minzoom: 14, metadata: grp(G_B),
+      layout: { visibility: 'none' }, paint: { 'fill-color': '#ffffff' } },
+    { id: 'buildings-outline', type: 'line', source: 'pm', 'source-layer': 'buildings', minzoom: 14, metadata: grp(G_B),
+      layout: { visibility: 'none' },
+      paint: { 'line-color': '#9a9a9a', 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.4, 17, 1] } },
+
+    { id: 'rail', type: 'line', source: 'pm', 'source-layer': 'roads', minzoom: 11, metadata: grp(G_SW), filter: kindIs('rail'),
+      paint: { 'line-color': '#9a9a9a', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.6, 16, 1.4] } },
+
+    // all casings, then all fills, so fills cover casings at every junction
+    casing('minor_road', 12), casing('major_road', 10), casing('highway', 10),
+    fill('minor_road', 12),   fill('major_road', 10),   fill('highway', 10),
+  ]
+};
+
+const overlay = new maplibregl.Map({
+  container: 'overlay', style: overlayStyle, ...START, interactive: false, attributionControl: false
+});
+
+// ---- 3. label map (normal blend, on top) ----
+// Near-black text, thin white halo, fully opaque, normal blend.
+const LABEL = '#262626', HALO = '#ffffff', HALO_W = 1;
+const txtPaint = (color = LABEL) => ({ 'text-color': color, 'text-halo-color': HALO,
+  'text-halo-width': HALO_W, 'text-halo-blur': 0 });
+
+const BIG_PLACES = ['city', 'town'];
+// Drop a trailing " (HOA)" from names, e.g. "Tramway Highpoint (HOA)".
+const NAME_CLEAN = ['let', 'n', ['get', 'name'], 'i', ['index-of', ' (HOA)', ['get', 'name']],
+  ['case', ['>=', ['var', 'i'], 0], ['slice', ['var', 'n'], 0, ['var', 'i']], ['var', 'n']]];
+
+const labelStyle = {
+  version: 8,
+  glyphs: GLYPHS,
+  sources: { pm: pmSource },
+  layers: [
+    { id: 'label-water', type: 'symbol', source: 'pm', 'source-layer': 'water', minzoom: 13, metadata: grp(G_SW),
+      filter: ['all', ['has', 'name'], ['in', ['get', 'kind'], ['literal', ['river', 'water', 'canal', 'lake', 'reservoir']]]],
+      layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Italic'], 'text-size': 11 },
+      paint: txtPaint('#4a5a66') },
+    { id: 'label-streets', type: 'symbol', source: 'pm', 'source-layer': 'roads', minzoom: 13, metadata: grp(G_SW),
+      filter: ['all', ['has', 'name'], ['in', ['get', 'kind'], ['literal', ['highway', 'major_road']]]],
+      layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'],
+                'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 16, 12],
+                'symbol-placement': 'line', 'symbol-spacing': 350, 'text-max-angle': 30 },
+      paint: txtPaint() },
+    // OSM tags many ABQ neighbourhoods as place=hamlet, which Protomaps files under kind=locality.
+    // So size by kind_detail: only city/town get the big style; everything smaller is a neighbourhood.
+    { id: 'label-neighbourhood', type: 'symbol', source: 'pm', 'source-layer': 'places', minzoom: 12, metadata: grp(G_SW),
+      filter: ['any', kindIs('neighbourhood'),
+               ['all', kindIs('locality'), ['!', ['in', ['get', 'kind_detail'], ['literal', BIG_PLACES]]]]],
+      layout: { 'text-field': NAME_CLEAN, 'text-font': ['Noto Sans Medium'], 'text-size': 13,
+                'text-letter-spacing': 0.08, 'text-max-width': 7 },
+      paint: txtPaint() },
+    { id: 'label-locality', type: 'symbol', source: 'pm', 'source-layer': 'places', maxzoom: 14, metadata: grp(G_SW),
+      filter: ['all', kindIs('locality'), ['in', ['get', 'kind_detail'], ['literal', BIG_PLACES]]],
+      layout: { 'text-field': NAME_CLEAN, 'text-font': ['Noto Sans Medium'], 'text-size': 20,
+                'text-letter-spacing': 0.04 },
+      paint: txtPaint() },
+  ]
+};
+
+const labels = new maplibregl.Map({
+  container: 'labels', style: labelStyle, ...START, interactive: false, attributionControl: false
+});
+
+// ---- camera sync: main drives both ----
+const followers = [overlay, labels];
+function sync() {
+  const cam = { center: main.getCenter(), zoom: main.getZoom(), bearing: main.getBearing(), pitch: main.getPitch() };
+  for (const m of followers) m.jumpTo(cam);
+}
+main.on('move', sync);
+main.on('load', sync);
+
+// ---- toggles: find layers by metadata group, across both follower maps ----
+const overlayEl = document.getElementById('overlay'), labelsEl = document.getElementById('labels');
+const state = { [G_SW]: false, [G_B]: false };   // 2026 features off by default
+function whenLoaded(m, fn) { if (m.isStyleLoaded()) fn(); else m.once('load', fn); }
+function applyGroup(g) {
+  for (const m of followers) whenLoaded(m, () => {
+    for (const l of m.getStyle().layers)
+      if (l.metadata && l.metadata['bareabq:group'] === g)
+        m.setLayoutProperty(l.id, 'visibility', state[g] ? 'visible' : 'none');
+  });
+  overlayEl.style.display = (state[G_SW] || state[G_B]) ? '' : 'none';
+  labelsEl.style.display = state[G_SW] ? '' : 'none';   // labels belong to toggle 1
+}
+applyGroup(G_SW); applyGroup(G_B);   // buildings stay off: no UI toggle for now
+document.getElementById('tg-' + G_SW).addEventListener('change', e => { state[G_SW] = e.target.checked; applyGroup(G_SW); });
+
+document.getElementById('tg-f1934').addEventListener('change', e => {
+  document.getElementById('legend').classList.toggle('off', !e.target.checked);
+  whenLoaded(main, () => {
+    for (const l of main.getStyle().layers)
+      if (l.metadata && l.metadata['bareabq:group'] === G_1934)
+        main.setLayoutProperty(l.id, 'visibility', e.target.checked ? 'visible' : 'none');
+  });
+});
+document.getElementById('opacity').addEventListener('input', e => {
+  overlayEl.style.opacity = e.target.value / 100;
+  document.getElementById('opv').textContent = e.target.value + '%';
+});
+
+// Start with the credits collapsed behind the (i) button.
+main.once('load', () => {
+  const a = document.querySelector('.maplibregl-ctrl-attrib');
+  if (a) { a.classList.remove('maplibregl-compact-show'); a.removeAttribute('open'); }
+});
+</script>
+</body>
+</html>
