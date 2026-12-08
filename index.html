@@ -54,7 +54,7 @@
 // ---- paths: relative to this page, so it works at username.github.io/<repo>/ or locally ----
 // (MapLibre wants absolute URLs, so resolve against the page's folder.)
 const BASE = new URL('.', location.href).href;
-// Relief: data/geo/relief/abq_east_relief_combined_sm3_clip025.tif -> 3857, 4.5 m, WebP (scripts/web/build_site.ps1)
+// Relief: data/geo/relief/abq_east_mosaic_v3_relief_combined_sm3_clip025.tif -> 3857, 4.5 m, WebP (scripts/web/build_site.ps1)
 const HS_URL = BASE + 'data/relief_east_3857.webp';
 const PM_URL = 'pmtiles://' + BASE + 'data/protomaps_abq_20261206.pmtiles';
 const GLYPHS = BASE + 'fonts/{fontstack}/{range}.pbf';
