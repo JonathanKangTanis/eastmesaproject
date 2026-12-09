@@ -37,6 +37,7 @@
   <div id="labels"></div>
   <div id="panel">
     <h1>East Mesa Project</h1>
+    <label><input type="checkbox" id="tg-tint" checked> Hypsometric Tint</label>
     <label><input type="checkbox" id="tg-f1934" checked> 1934 features</label>
     <ul id="legend">
       <li><svg viewBox="0 0 28 12"><line x1="2" y1="6" x2="26" y2="6" stroke="#1a1a1a" stroke-width="2.5" stroke-linecap="round"/></svg>Improved road</li>
@@ -54,8 +55,10 @@
 // ---- paths: relative to this page, so it works at username.github.io/<repo>/ or locally ----
 // (MapLibre wants absolute URLs, so resolve against the page's folder.)
 const BASE = new URL('.', location.href).href;
-// Relief: data/geo/relief/abq_east_mosaic_v3_relief_combined_sm3_clip025.tif -> 3857, 4.5 m, WebP (scripts/web/build_site.ps1)
+// Relief: data/geo/relief/abq_east_mosaic_v4_relief_combined_sm3_clip025.tif -> 3857, 4.5 m, WebP (scripts/web/build_site.ps1)
 const HS_URL = BASE + 'data/relief_east_3857.webp';
+// Tinted relief (same grid and corners): abq_east_mosaic_v4_relief_tinted_v5.tif (scripts/topovec/tint_relief.py)
+const TINT_URL = BASE + 'data/relief_tinted_east_3857.webp';
 const PM_URL = 'pmtiles://' + BASE + 'data/protomaps_abq_20261206.pmtiles';
 const GLYPHS = BASE + 'fonts/{fontstack}/{range}.pbf';
 // Corners of the EPSG:3857 relief image, in lon/lat (printed by build_site.ps1)
@@ -77,6 +80,7 @@ const CREDITS = [
 // GeoJSON in EPSG:4326 from build_site.ps1; roads/irrigation/structures relabelled 26913 -> 6342 on read.
 const F = BASE + 'data/f1934_';
 const G_1934 = 'f1934';
+const G_TINT = 'tint';
 const TURQ = '#1aa7a0', TAN = '#d2b48c', PAVED = '#1a1a1a', UNPAVED = '#8b5a2b', RAIL = '#f2c40c';
 const lw = (a, b) => ['interpolate', ['linear'], ['zoom'], 11, a, 16, b];
 const F1934_SOURCES = {
@@ -121,11 +125,16 @@ const main = new maplibregl.Map({
     sources: {
       hs: { type: 'image', url: HS_URL,
             coordinates: [[HS_W, HS_N], [HS_E, HS_N], [HS_E, HS_S], [HS_W, HS_S]] },
+      tint: { type: 'image', url: TINT_URL,
+              coordinates: [[HS_W, HS_N], [HS_E, HS_N], [HS_E, HS_S], [HS_W, HS_S]] },
       ...F1934_SOURCES
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#ffffff' } },
       { id: 'hillshade', type: 'raster', source: 'hs', paint: { 'raster-fade-duration': 0 } },
+      // tinted copy of the relief, drawn over the grey one; the toggle just hides it
+      { id: 'tint', type: 'raster', source: 'tint', paint: { 'raster-fade-duration': 0 },
+        metadata: { 'bareabq:group': G_TINT } },
       ...F1934_LAYERS
     ]
   },
@@ -262,7 +271,7 @@ main.on('load', sync);
 // ---- toggles: find layers by metadata group, across all three maps ----
 // (a group can span maps: "1934 features" = main-map layers + landmark labels in the label map)
 const overlayEl = document.getElementById('overlay');
-const state = { [G_1934]: true, [G_SW]: false, [G_B]: false };   // 2026 features off by default
+const state = { [G_TINT]: true, [G_1934]: true, [G_SW]: false, [G_B]: false };   // tint on, 2026 features off by default
 function whenLoaded(m, fn) { if (m.isStyleLoaded()) fn(); else m.once('load', fn); }
 function applyGroup(g) {
   for (const m of [main, overlay, labels]) whenLoaded(m, () => {
@@ -272,7 +281,8 @@ function applyGroup(g) {
   });
   overlayEl.style.display = (state[G_SW] || state[G_B]) ? '' : 'none';   // skip the blend when empty
 }
-applyGroup(G_1934); applyGroup(G_SW); applyGroup(G_B);   // buildings stay off: no UI toggle for now
+applyGroup(G_TINT); applyGroup(G_1934); applyGroup(G_SW); applyGroup(G_B);   // buildings stay off: no UI toggle for now
+document.getElementById('tg-tint').addEventListener('change', e => { state[G_TINT] = e.target.checked; applyGroup(G_TINT); });
 document.getElementById('tg-' + G_SW).addEventListener('change', e => { state[G_SW] = e.target.checked; applyGroup(G_SW); });
 document.getElementById('tg-f1934').addEventListener('change', e => {
   state[G_1934] = e.target.checked; applyGroup(G_1934);
