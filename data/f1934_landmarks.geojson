@@ -30,6 +30,9 @@
 {"type":"Feature","properties":{"label":"Los Griegos"},"geometry":{"type":"Point","coordinates":[-106.662641,35.135058]}},
 {"type":"Feature","properties":{"label":"Los Duranes"},"geometry":{"type":"Point","coordinates":[-106.676386,35.1117]}},
 {"type":"Feature","properties":{"label":"Armijo School"},"geometry":{"type":"Point","coordinates":[-106.670619,35.055989]}},
-{"type":"Feature","properties":{"label":"Hubbte Lake"},"geometry":{"type":"Point","coordinates":[-106.716962,35.020534]}}
+{"type":"Feature","properties":{"label":"Hubbell Lake"},"geometry":{"type":"Point","coordinates":[-106.716962,35.020534]}},
+{"type":"Feature","properties":{"label":"Coyote Arroyo"},"geometry":{"type":"Point","coordinates":[-106.52863,35.008053]}},
+{"type":"Feature","properties":{"label":"Las Candelarias"},"geometry":{"type":"Point","coordinates":[-106.665525,35.123882]}},
+{"type":"Feature","properties":{"label":"Alameda"},"geometry":{"type":"Point","coordinates":[-106.615919,35.188609]}}
 ]
 }
