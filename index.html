@@ -51,6 +51,7 @@
       <li><svg viewBox="0 0 28 12"><rect x="2" y="1.5" width="24" height="9" fill="#d2b48c" stroke="#a88a5e"/></svg>River island</li>
       <li><svg viewBox="0 0 28 12"><circle cx="14" cy="6" r="3.5" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>Structure</li>
     </ul>
+    <label><input type="checkbox" id="tg-f1888"> 1888 features</label>
     <label><input type="checkbox" id="tg-streets_water"> 2026 features</label>
     <div id="row-3d">
     <hr>
@@ -128,6 +129,22 @@ const F1934_LAYERS = [
              'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.3, 14, 0.5, 16, 1, 17, 1.2] } },
 ].map(l => ({ ...l, metadata: { 'bareabq:group': G_1934 } }));
 
+// 1888 features: same symbols as 1934. Roads (type: improved / unimproved / rail) were projected from the
+// 1888 map's NAD27 polyconic frame with the NADCON shift (scripts/web/prep_1888.py); buildings relabelled
+// 26913 -> 6342 like 1934. Drawn under the 1934 layers; off by default.
+const G_1888 = 'f1888';
+const F1888_SOURCES = {
+  g88_roads: { type: 'geojson', data: BASE + 'data/f1888_roads.geojson' },
+  g88_bldg:  { type: 'geojson', data: BASE + 'data/f1888_buildings.geojson' },
+};
+const TYPE_1888 = { unpaved: 'unimproved', paved: 'improved', rail: 'rail' };
+const F1888_LAYERS = F1934_LAYERS
+  .filter(l => l.source === 'f_roads' || l.source === 'f_struct')
+  .map(l => ({ ...l, id: l.id.replace(/^f-/, 'g88-'),
+               source: l.source === 'f_roads' ? 'g88_roads' : 'g88_bldg',
+               ...(l.filter ? { filter: ['==', ['get', 'type'], TYPE_1888[l.filter[2]]] } : {}),
+               metadata: { 'bareabq:group': G_1888 } }));
+
 const protocol = new pmtiles.Protocol();
 maplibregl.addProtocol('pmtiles', protocol.tile);
 
@@ -141,7 +158,8 @@ const main = new maplibregl.Map({
             coordinates: [[HS_W, HS_N], [HS_E, HS_N], [HS_E, HS_S], [HS_W, HS_S]] },
       tint: { type: 'image', url: TINT_URL,
               coordinates: [[HS_W, HS_N], [HS_E, HS_N], [HS_E, HS_S], [HS_W, HS_S]] },
-      ...F1934_SOURCES
+      ...F1934_SOURCES,
+      ...F1888_SOURCES
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#ffffff' } },
@@ -149,6 +167,7 @@ const main = new maplibregl.Map({
       // tinted copy of the relief, drawn over the grey one; the toggle just hides it
       { id: 'tint', type: 'raster', source: 'tint', paint: { 'raster-fade-duration': 0 },
         metadata: { 'bareabq:group': G_TINT } },
+      ...F1888_LAYERS,
       ...F1934_LAYERS
     ]
   },
@@ -297,7 +316,7 @@ main.on('load', sync);
 // ---- toggles: find layers by metadata group, across all three maps ----
 // (a group can span maps: "1934 features" = main-map layers + landmark labels in the label map)
 const overlayEl = document.getElementById('overlay');
-const state = { [G_TINT]: true, [G_1934]: true, [G_SW]: false, [G_B]: false };   // tint on, 2026 features off by default
+const state = { [G_TINT]: true, [G_1934]: true, [G_1888]: false, [G_SW]: false, [G_B]: false };   // tint + 1934 on; 1888 and 2026 off
 // Run fn once the map's first 'load' has fired. (Not isStyleLoaded(): that is also false while tiles are
 // still loading, and 'load' never fires again, so a toggle made then was silently dropped.)
 const ready = new WeakSet();
@@ -311,12 +330,16 @@ function applyGroup(g) {
   });
   overlayEl.style.display = (state[G_SW] || state[G_B]) ? '' : 'none';   // skip the blend when empty
 }
-applyGroup(G_TINT); applyGroup(G_1934); applyGroup(G_SW); applyGroup(G_B);   // buildings stay off: no UI toggle for now
+applyGroup(G_TINT); applyGroup(G_1934); applyGroup(G_1888); applyGroup(G_SW); applyGroup(G_B);   // buildings stay off: no UI toggle for now
 document.getElementById('tg-tint').addEventListener('change', e => { state[G_TINT] = e.target.checked; applyGroup(G_TINT); });
 document.getElementById('tg-' + G_SW).addEventListener('change', e => { state[G_SW] = e.target.checked; applyGroup(G_SW); });
+// one legend for both eras (same symbols): dimmed only when both are off
+const dimLegend = () => document.getElementById('legend').classList.toggle('off', !state[G_1934] && !state[G_1888]);
 document.getElementById('tg-f1934').addEventListener('change', e => {
-  state[G_1934] = e.target.checked; applyGroup(G_1934);
-  document.getElementById('legend').classList.toggle('off', !e.target.checked);
+  state[G_1934] = e.target.checked; applyGroup(G_1934); dimLegend();
+});
+document.getElementById('tg-f1888').addEventListener('change', e => {
+  state[G_1888] = e.target.checked; applyGroup(G_1888); dimLegend();
 });
 
 // ---- 3D terrain: same DEM source on all three maps, so draped lines and labels sit on the surface ----
