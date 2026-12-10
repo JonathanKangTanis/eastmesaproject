@@ -23,6 +23,7 @@
   #panel label { display: block; margin: 4px 0; }
   #panel input[type=range] { width: 100%; }
   #panel .note { color: #666; font-size: 11px; margin-top: 6px; }
+  #panel hr { border: 0; border-top: 1px solid #ddd; margin: 8px 0 6px; }
   #legend { list-style: none; margin: 2px 0 8px 22px; padding: 0; font-size: 12px; color: #333; }
   #legend li { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
   #legend svg { width: 28px; height: 12px; flex: none; }
@@ -49,6 +50,12 @@
       <li><svg viewBox="0 0 28 12"><circle cx="14" cy="6" r="3.5" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>Structure</li>
     </ul>
     <label><input type="checkbox" id="tg-streets_water"> 2026 features</label>
+    <hr>
+    <label><input type="checkbox" id="tg-3d"> 3D terrain</label>
+    <div id="opts-3d" hidden>
+      <label>Vertical exaggeration <span id="exag-v">2.0</span>&times;<input type="range" id="exag" min="1" max="3" step="0.1" value="2"></label>
+      <div class="note">Right click and drag to tilt/rotate, left click and drag to pan<br><span id="elev">Elevation: hover the map</span></div>
+    </div>
   </div>
 </div>
 <script>
@@ -60,6 +67,9 @@ const HS_URL = BASE + 'data/relief_east_3857.webp';
 // Tinted relief (same grid and corners): abq_east_mosaic_v4_relief_tinted_v5.tif (scripts/topovec/tint_relief.py)
 const TINT_URL = BASE + 'data/relief_tinted_east_3857.webp';
 const PM_URL = 'pmtiles://' + BASE + 'data/protomaps_abq_20261206.pmtiles';
+// Terrain for the 3D toggle: Terrarium-encoded DEM (mosaic v4 sm3, metres), z8-14 (scripts/web/terrain_tiles.py)
+const DEM_URL = 'pmtiles://' + BASE + 'data/terrain_east_v4.pmtiles';
+let exag = 2;   // vertical exaggeration in 3D (slider: 1-3)
 const GLYPHS = BASE + 'fonts/{fontstack}/{range}.pbf';
 // Corners of the EPSG:3857 relief image, in lon/lat (printed by build_site.ps1)
 const HS_W = -106.6987410, HS_E = -106.4952860, HS_N = 35.2513649, HS_S = 34.9972417;
@@ -178,7 +188,9 @@ const overlayStyle = {
   version: 8,
   sources: { pm: pmSource },
   layers: [
-    // no background layer: canvas stays transparent
+    // White background: invisible under the multiply blend. In 3D it also hides the terrain tile 'skirts',
+    // which otherwise show through a transparent canvas as vertical streaks under every road.
+    { id: 'bg-white', type: 'background', paint: { 'background-color': '#ffffff' } },
     { id: 'water-fill', type: 'fill', source: 'pm', 'source-layer': 'water', metadata: grp(G_SW),
       filter: ['in', ['get', 'kind'], WATER_KINDS], paint: { 'fill-color': '#ffffff' } },
     { id: 'water-outline', type: 'line', source: 'pm', 'source-layer': 'water', metadata: grp(G_SW),
@@ -201,7 +213,8 @@ const overlayStyle = {
 };
 
 const overlay = new maplibregl.Map({
-  container: 'overlay', style: overlayStyle, ...START, interactive: false, attributionControl: false
+  container: 'overlay', style: overlayStyle, ...START, interactive: false, attributionControl: false,
+  centerClampedToGround: false, maxPitch: 75   // camera height comes from the main map (see sync)
 });
 
 // ---- 3. label map (normal blend, on top) ----
@@ -256,23 +269,36 @@ const labelStyle = {
 };
 
 const labels = new maplibregl.Map({
-  container: 'labels', style: labelStyle, ...START, interactive: false, attributionControl: false
+  container: 'labels', style: labelStyle, ...START, interactive: false, attributionControl: false,
+  centerClampedToGround: false, maxPitch: 75   // camera height comes from the main map (see sync)
 });
 
 // ---- camera sync: main drives both ----
 const followers = [overlay, labels];
+// In 3D the camera also has a centre elevation. The main map freezes it while dragging and settles it
+// afterwards inside its render loop (no 'move' event), so the followers take it from the main map
+// (centerClampedToGround: false) and we also sync on 'render', skipping frames where nothing changed.
 function sync() {
-  const cam = { center: main.getCenter(), zoom: main.getZoom(), bearing: main.getBearing(), pitch: main.getPitch() };
+  const cam = { center: main.getCenter(), zoom: main.getZoom(), bearing: main.getBearing(), pitch: main.getPitch(),
+                elevation: main.getCenterElevation() };
+  const key = [cam.center.lng, cam.center.lat, cam.zoom, cam.bearing, cam.pitch, cam.elevation].join();
+  if (key === sync.last) return;
+  sync.last = key;
   for (const m of followers) m.jumpTo(cam);
 }
 main.on('move', sync);
+main.on('render', sync);
 main.on('load', sync);
 
 // ---- toggles: find layers by metadata group, across all three maps ----
 // (a group can span maps: "1934 features" = main-map layers + landmark labels in the label map)
 const overlayEl = document.getElementById('overlay');
 const state = { [G_TINT]: true, [G_1934]: true, [G_SW]: false, [G_B]: false };   // tint on, 2026 features off by default
-function whenLoaded(m, fn) { if (m.isStyleLoaded()) fn(); else m.once('load', fn); }
+// Run fn once the map's first 'load' has fired. (Not isStyleLoaded(): that is also false while tiles are
+// still loading, and 'load' never fires again, so a toggle made then was silently dropped.)
+const ready = new WeakSet();
+for (const m of [main, overlay, labels]) m.once('load', () => ready.add(m));
+function whenLoaded(m, fn) { if (ready.has(m)) fn(); else m.once('load', fn); }
 function applyGroup(g) {
   for (const m of [main, overlay, labels]) whenLoaded(m, () => {
     for (const l of m.getStyle().layers)
@@ -287,6 +313,34 @@ document.getElementById('tg-' + G_SW).addEventListener('change', e => { state[G_
 document.getElementById('tg-f1934').addEventListener('change', e => {
   state[G_1934] = e.target.checked; applyGroup(G_1934);
   document.getElementById('legend').classList.toggle('off', !e.target.checked);
+});
+
+// ---- 3D terrain: same DEM source on all three maps, so draped lines and labels sit on the surface ----
+const demSrc = { type: 'raster-dem', url: DEM_URL, encoding: 'terrarium', tileSize: 256 };
+let on3d = false;
+main.setMaxPitch(75);
+for (const m of [main, overlay, labels]) whenLoaded(m, () => { if (!m.getSource('dem')) m.addSource('dem', demSrc); });
+document.getElementById('tg-3d').addEventListener('change', e => {
+  on3d = e.target.checked;
+  for (const m of [main, overlay, labels])
+    whenLoaded(m, () => m.setTerrain(on3d ? { source: 'dem', exaggeration: exag } : null));
+  document.getElementById('opts-3d').hidden = !on3d;
+  // Tilt instantly when turning 3D on: an animated tilt started before the terrain tiles are attached
+  // freezes the camera's centre elevation at 0 (seen on the second 3D-on), leaving the camera underground.
+  if (on3d) main.jumpTo({ pitch: 60 }); else main.easeTo({ pitch: 0, bearing: 0, duration: 800 });
+});
+document.getElementById('exag').addEventListener('input', e => {
+  exag = +e.target.value;
+  document.getElementById('exag-v').textContent = exag.toFixed(1);
+  if (on3d) for (const m of [main, overlay, labels])
+    whenLoaded(m, () => m.setTerrain({ source: 'dem', exaggeration: exag }));
+});
+// queryTerrainElevation includes the exaggeration: divide it back out
+main.on('mousemove', e => {
+  if (!on3d) return;
+  const h = main.queryTerrainElevation(e.lngLat);
+  document.getElementById('elev').textContent =
+    h == null ? 'Elevation: loading' : `Elevation: ${Math.round(h / exag * 3.28084).toLocaleString('en-US')} ft`;
 });
 
 // Start with the credits collapsed behind the (i) button.
