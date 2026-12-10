@@ -24,6 +24,8 @@
   #panel input[type=range] { width: 100%; }
   #panel .note { color: #666; font-size: 11px; margin-top: 6px; }
   #panel hr { border: 0; border-top: 1px solid #ddd; margin: 8px 0 6px; }
+  /* No 3D on phones for now (narrow portrait screens, or short touch screens = landscape phones) */
+  @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) { #row-3d { display: none; } }
   #legend { list-style: none; margin: 2px 0 8px 22px; padding: 0; font-size: 12px; color: #333; }
   #legend li { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
   #legend svg { width: 28px; height: 12px; flex: none; }
@@ -50,11 +52,13 @@
       <li><svg viewBox="0 0 28 12"><circle cx="14" cy="6" r="3.5" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>Structure</li>
     </ul>
     <label><input type="checkbox" id="tg-streets_water"> 2026 features</label>
+    <div id="row-3d">
     <hr>
     <label><input type="checkbox" id="tg-3d"> 3D terrain</label>
     <div id="opts-3d" hidden>
       <label>Vertical exaggeration <span id="exag-v">2.0</span>&times;<input type="range" id="exag" min="1" max="3" step="0.1" value="2"></label>
       <div class="note">Right click and drag to tilt/rotate, left click and drag to pan<br><span id="elev">Elevation: hover the map</span></div>
+    </div>
     </div>
   </div>
 </div>
@@ -318,6 +322,14 @@ document.getElementById('tg-f1934').addEventListener('change', e => {
 // ---- 3D terrain: same DEM source on all three maps, so draped lines and labels sit on the surface ----
 const demSrc = { type: 'raster-dem', url: DEM_URL, encoding: 'terrarium', tileSize: 256 };
 let on3d = false;
+// 3D-on view: the user's chosen camera on a 2560 px wide window. Zoom scales with window width so other
+// screens get the same framing (+1 zoom per doubling of width), but never below zoom 13.
+const VIEW_3D = { center: [-106.63778, 35.087], zoom: 14.26, bearing: 41.8, pitch: 75, refWidth: 2560 };
+function view3d() {
+  const w = main.getContainer().clientWidth;
+  return { center: VIEW_3D.center, bearing: VIEW_3D.bearing, pitch: VIEW_3D.pitch,
+           zoom: Math.max(13, VIEW_3D.zoom + Math.log2(w / VIEW_3D.refWidth)) };
+}
 main.setMaxPitch(75);
 for (const m of [main, overlay, labels]) whenLoaded(m, () => { if (!m.getSource('dem')) m.addSource('dem', demSrc); });
 document.getElementById('tg-3d').addEventListener('change', e => {
@@ -325,9 +337,9 @@ document.getElementById('tg-3d').addEventListener('change', e => {
   for (const m of [main, overlay, labels])
     whenLoaded(m, () => m.setTerrain(on3d ? { source: 'dem', exaggeration: exag } : null));
   document.getElementById('opts-3d').hidden = !on3d;
-  // Tilt instantly when turning 3D on: an animated tilt started before the terrain tiles are attached
-  // freezes the camera's centre elevation at 0 (seen on the second 3D-on), leaving the camera underground.
-  if (on3d) main.jumpTo({ pitch: 60 }); else main.easeTo({ pitch: 0, bearing: 0, duration: 800 });
+  // Jump (no glide): an animated move started while the terrain attaches runs at elevation 0 and ends at the
+  // wrong zoom, and even once fixed it looked shaky. A jump lets the camera settle on the ground as tiles load.
+  if (on3d) main.jumpTo(view3d()); else main.easeTo({ pitch: 0, bearing: 0, duration: 800 });
 });
 document.getElementById('exag').addEventListener('input', e => {
   exag = +e.target.value;
