@@ -130,8 +130,9 @@ const F1934_LAYERS = [
 ].map(l => ({ ...l, metadata: { 'bareabq:group': G_1934 } }));
 
 // 1888 features: same symbols as 1934. Roads (type: improved / unimproved / rail) were projected from the
-// 1888 map's NAD27 polyconic frame with the NADCON shift (scripts/web/prep_1888.py); buildings relabelled
-// 26913 -> 6342 like 1934. Drawn under the 1934 layers; off by default.
+// 1888 map's NAD27 polyconic frame with the NADCON shift (scripts/web/prep_1888.py), then roads and buildings
+// were fitted to the 1934 linework (scripts/web/warp_1888.py, 13 control points along the railroad, downtown
+// and at Santa Ana). Drawn under the 1934 layers; off by default.
 const G_1888 = 'f1888';
 const F1888_SOURCES = {
   g88_roads: { type: 'geojson', data: BASE + 'data/f1888_roads.geojson' },
