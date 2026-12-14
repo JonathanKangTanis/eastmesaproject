@@ -215,6 +215,11 @@ const main = new maplibregl.Map({
       tint: { type: 'raster', tiles: [VEG_TILES], tileSize: 256, minzoom: 10, maxzoom: 18,
               bounds: [HS_W, HS_S, HS_E, HS_N] },
       mrgcd: { type: 'raster', tiles: [MRGCD_TILES], tileSize: 256, minzoom: 10, maxzoom: 17, bounds: MRGCD_BOUNDS },
+      // Low-res backing copies (same tiles, z10-13 only: a few dozen, loaded once). In 3D MapLibre drops tiles that
+      // leave the view and re-fetches them (0.4-5 s from the Worker); without these the gaps showed white.
+      hs_lo: { type: 'raster', tiles: [HS_TILES], tileSize: 256, minzoom: 10, maxzoom: 13, bounds: [HS_W, HS_S, HS_E, HS_N] },
+      tint_lo: { type: 'raster', tiles: [VEG_TILES], tileSize: 256, minzoom: 10, maxzoom: 13, bounds: [HS_W, HS_S, HS_E, HS_N] },
+      mrgcd_lo: { type: 'raster', tiles: [MRGCD_TILES], tileSize: 256, minzoom: 10, maxzoom: 13, bounds: MRGCD_BOUNDS },
       ...F1934_SOURCES,
       ...F1888_SOURCES
     },
@@ -222,10 +227,13 @@ const main = new maplibregl.Map({
       { id: 'bg', type: 'background', paint: { 'background-color': '#ffffff' } },
       // Surfaces (setSurface shows one choice; hidden layers request no tiles). All start hidden except vegetation.
       // grey relief: the "Relief" choice, and under the MRGCD maps outside the sheets
+      { id: 'hillshade-lo', type: 'raster', source: 'hs_lo', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
       { id: 'hillshade', type: 'raster', source: 'hs', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
       // vegetation surface (texture already multiplied by the relief)
+      { id: 'tint-lo', type: 'raster', source: 'tint_lo', paint: { 'raster-fade-duration': 0 } },
       { id: 'tint', type: 'raster', source: 'tint', paint: { 'raster-fade-duration': 0 } },
       // MRGCD maps (already multiplied by the relief), over the grey relief
+      { id: 'mrgcd-lo', type: 'raster', source: 'mrgcd_lo', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
       { id: 'mrgcd', type: 'raster', source: 'mrgcd', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
       ...F1888_LAYERS,
       ...F1934_LAYERS
@@ -233,6 +241,7 @@ const main = new maplibregl.Map({
   },
   ...START,
   maxBounds: PM_BOUNDS,
+  maxTileCacheSize: 600,   // per source; keeps more surface tiles when panning in 3D (default is a few screens)
   // All credits live in the (i) attribution button, collapsed by default.
   attributionControl: { compact: true, customAttribution: CREDITS }
 });
@@ -392,10 +401,11 @@ function applyGroup(g) {
 }
 // Surface: one choice at a time. veg = vegetation only (relief baked in); relief = grey relief only;
 // mrgcd = MRGCD maps over the grey relief (relief shows outside the sheets).
-const SURFACE_LAYERS = { veg: ['tint'], relief: ['hillshade'], mrgcd: ['hillshade', 'mrgcd'] };
+const SURFACE_LAYERS = { veg: ['tint-lo', 'tint'], relief: ['hillshade-lo', 'hillshade'],
+                         mrgcd: ['hillshade-lo', 'hillshade', 'mrgcd-lo', 'mrgcd'] };
 function setSurface(s) {
   whenLoaded(main, () => {
-    for (const id of ['hillshade', 'tint', 'mrgcd'])
+    for (const id of ['hillshade-lo', 'hillshade', 'tint-lo', 'tint', 'mrgcd-lo', 'mrgcd'])
       main.setLayoutProperty(id, 'visibility', SURFACE_LAYERS[s].includes(id) ? 'visible' : 'none');
   });
 }
