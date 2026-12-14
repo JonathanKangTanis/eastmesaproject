@@ -31,17 +31,62 @@
   #legend svg { width: 28px; height: 12px; flex: none; }
   #legend.off { opacity: .4; }
   .maplibregl-ctrl-attrib-inner { font-size: 11px; line-height: 1.5; }
+  /* Welcome pop-up, shown on every load; closes with the button, a click outside, or Esc */
+  #intro { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
+           background: rgba(0,0,0,.35); padding: 16px; }
+  #intro.hidden { display: none; }
+  #intro .card { background: #fff; width: 100%; max-width: 520px; box-sizing: border-box; max-height: calc(100% - 32px); overflow-y: auto;
+                 padding: 22px 26px 18px; border-radius: 8px; box-shadow: 0 4px 24px rgba(0,0,0,.3); font-size: 14px; line-height: 1.5; }
+  #intro h2 { font: 700 22px/1.2 system-ui, sans-serif; letter-spacing: .04em; margin: 0 0 12px; text-align: center; }
+  #intro h3 { font-size: 14px; margin: 14px 0 4px; }
+  #intro ul { margin: 0; padding-left: 20px; }
+  #intro li { margin: 3px 0; }
+  #intro button { display: block; margin: 16px auto 0; padding: 6px 18px; font: inherit; border: 1px solid #999;
+                  border-radius: 4px; background: #f4f4f4; cursor: pointer; }
 </style>
 </head>
 <body>
+<div id="intro" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+  <div class="card">
+    <h2 id="intro-title">EAST MESA PROJECT</h2>
+    <p>An imagining of the Albuquerque East Mesa, at the cusp of urban development. Terrain was digitized from 1934 USGS maps,
+      and sharpened through modeling analogous landforms. 1934 and 1888 features are also digitized from USGS maps.
+      Historical vegetation communities were modeled using species palettes from Dick-Peddie 1993, along with soils data
+      from USDA SSURGO and modeled surface moisture.</p>
+    <h3>Coming Soon</h3>
+    <ul>
+      <li>Digitizing topography west of the Rio</li>
+      <li>Accurate ag field locations based on the 1927 MRGCD maps</li>
+      <li>Better physics restraints on the synthesized terrain model</li>
+      <li>Basing the bosque riparian mosaic on annotated 1935 aerial imagery (the mosaic of cottonwood, coyote willow,
+        saltgrass vegas, and cienegas is currently randomly generated)</li>
+      <li>More accurate 3D rendering of urban Albuquerque</li>
+    </ul>
+    <button type="button" id="intro-close">Explore the map</button>
+  </div>
+</div>
+<script>
+  (() => {
+    const box = document.getElementById('intro'), btn = document.getElementById('intro-close');
+    const close = () => box.classList.add('hidden');
+    btn.addEventListener('click', close);
+    box.addEventListener('click', e => { if (e.target === box) close(); });   // click outside the card
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    btn.focus();
+  })();
+</script>
 <div id="wrap">
   <div id="main"></div>
   <div id="overlay"></div>
   <div id="labels"></div>
   <div id="panel">
     <h1>East Mesa Project</h1>
-    <label><input type="checkbox" id="tg-tint" checked> Hypsometric Tint</label>
-    <label><input type="checkbox" id="tg-f1934" checked> 1934 features</label>
+    <!-- one surface at a time (setSurface below) -->
+    <label><input type="radio" name="surface" value="veg" checked> Rendered vegetation communities</label>
+    <label><input type="radio" name="surface" value="relief"> Topographic relief</label>
+    <label><input type="radio" name="surface" value="mrgcd"> 1927 MRGCD Maps</label>
+    <hr>
+    <label><input type="checkbox" id="tg-f1934"> 1934 features</label>
     <ul id="legend">
       <li><svg viewBox="0 0 28 12"><line x1="2" y1="6" x2="26" y2="6" stroke="#1a1a1a" stroke-width="2.5" stroke-linecap="round"/></svg>Improved road</li>
       <li><svg viewBox="0 0 28 12"><line x1="2" y1="6" x2="26" y2="6" stroke="#8b5a2b" stroke-width="2" stroke-dasharray="5 3"/></svg>Un-improved road</li>
@@ -67,16 +112,22 @@
 // ---- paths: relative to this page, so it works at username.github.io/<repo>/ or locally ----
 // (MapLibre wants absolute URLs, so resolve against the page's folder.)
 const BASE = new URL('.', location.href).href;
-// Relief: data/geo/relief/abq_east_mosaic_v4_relief_combined_sm3_clip025.tif -> 3857, 4.5 m, WebP (scripts/web/build_site.ps1)
-const HS_URL = BASE + 'data/relief_east_3857.webp';
-// Tinted relief (same grid and corners): abq_east_mosaic_v4_relief_tinted_v5.tif (scripts/topovec/tint_relief.py)
-const TINT_URL = BASE + 'data/relief_tinted_east_3857.webp';
+// Relief and vegetation surface: WebP raster tiles from PMTiles in Cloudflare R2, served by the emp-tiles Worker (R2_HOSTING_PLAN.md)
+// Relief: data/geo/relief/burn_v1/abq_east_relief_1m_burn_v1_clip025.tif (burned DEM v1), z10-17 (scripts/web/dev_tiles.ps1)
+// Surface: texture v3 baked onto that relief, 0.5 m, z10-18 (scripts/web/bake_texture_relief.py, dev_tiles.ps1)
+const TILE_BASE = 'https://emp-tiles.jonathantanis.workers.dev/';
+const HS_TILES = TILE_BASE + 'emp_relief_burn1_z17/{z}/{x}/{y}.webp';
+// Name carries the upload date: Cloudflare caches responses (404s too) for a day, so a changed file gets a new name.
+const VEG_TILES = TILE_BASE + 'emp_surface_burn1_tex3_z18_20261213/{z}/{x}/{y}.webp';
+// 1927 MRGCD Maps: mosaic v1 (data/geo/mrgcd_mosaic/) multiplied onto the same relief, unshaded west of it; transparent outside the sheets, z10-17
+const MRGCD_TILES = TILE_BASE + 'emp_mrgcd1927_v1_burn1_20261213/{z}/{x}/{y}.webp';
+const MRGCD_BOUNDS = [-106.7511936, 34.9967469, -106.5596088, 35.2526206];
 const PM_URL = 'pmtiles://' + BASE + 'data/protomaps_abq_20261206.pmtiles';
 // Terrain for the 3D toggle: Terrarium-encoded DEM (mosaic v4 sm3, metres), z8-14 (scripts/web/terrain_tiles.py)
 const DEM_URL = 'pmtiles://' + BASE + 'data/terrain_east_v4.pmtiles';
 let exag = 2;   // vertical exaggeration in 3D (slider: 1-3)
 const GLYPHS = BASE + 'fonts/{fontstack}/{range}.pbf';
-// Corners of the EPSG:3857 relief image, in lon/lat (printed by build_site.ps1)
+// Extent of the relief / surface tiles, lon/lat (no tile requests outside it)
 const HS_W = -106.6987410, HS_E = -106.4952860, HS_N = 35.2513649, HS_S = 34.9972417;
 // Protomaps extract bbox = pan limits
 const PM_BOUNDS = [[-106.785, 34.965], [-106.470, 35.280]];
@@ -86,7 +137,10 @@ const START = { center: [-106.585, 35.095], zoom: 13 };
 
 // One string: MapLibre sorts separate attribution entries by length, which scrambles the order.
 const CREDITS = [
-  '1934 features and relief digitized from USGS 1:24,000 topographic quadrangles (1934), USGS Historical Topographic Map Collection',
+  '1934 features digitized from USGS 1:24,000 topographic quadrangles (1934); 1888 features from USGS topographic maps (1888); USGS Historical Topographic Map Collection',
+  'Relief: elevation from the 1934 contours; 1 m surface detail synthesized from USGS 3DEP lidar; levees, ditches and railroad modelled',
+  'Rendered vegetation communities and floodplain field layout: modelled reconstruction, not mapped',
+  '1927 MRGCD Maps: Middle Rio Grande Conservancy District property maps (1927), courtesy of the MRGCD GIS Department; georeferenced and stitched for this project',
   '2026 features: <a href="https://protomaps.com" target="_blank">Protomaps</a> (build 2026-12-06), © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
   'Fonts: Noto Sans',
 ].join(' | ');
@@ -95,7 +149,6 @@ const CREDITS = [
 // GeoJSON in EPSG:4326 from build_site.ps1; roads/irrigation/structures relabelled 26913 -> 6342 on read.
 const F = BASE + 'data/f1934_';
 const G_1934 = 'f1934';
-const G_TINT = 'tint';
 const TURQ = '#1aa7a0', TAN = '#d2b48c', PAVED = '#1a1a1a', UNPAVED = '#8b5a2b', RAIL = '#f2c40c';
 const lw = (a, b) => ['interpolate', ['linear'], ['zoom'], 11, a, 16, b];
 const F1934_SOURCES = {
@@ -127,7 +180,9 @@ const F1934_LAYERS = [
     paint: { 'circle-color': '#ffffff', 'circle-stroke-color': '#000000',
              'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 14, 1.4, 15, 2.2, 17, 4.5],
              'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.3, 14, 0.5, 16, 1, 17, 1.2] } },
-].map(l => ({ ...l, metadata: { 'bareabq:group': G_1934 } }));
+// Start hidden in the style itself (1934 and 1888 start off): applyGroup only runs after a map's 'load',
+// which waits for its tiles, so layers would show until then.
+].map(l => ({ ...l, layout: { ...(l.layout || {}), visibility: 'none' }, metadata: { 'bareabq:group': G_1934 } }));
 
 // 1888 features: same symbols as 1934. Roads (type: improved / unimproved / rail) were projected from the
 // 1888 map's NAD27 polyconic frame with the NADCON shift (scripts/web/prep_1888.py), then roads and buildings
@@ -155,19 +210,23 @@ const main = new maplibregl.Map({
   style: {
     version: 8,
     sources: {
-      hs: { type: 'image', url: HS_URL,
-            coordinates: [[HS_W, HS_N], [HS_E, HS_N], [HS_E, HS_S], [HS_W, HS_S]] },
-      tint: { type: 'image', url: TINT_URL,
-              coordinates: [[HS_W, HS_N], [HS_E, HS_N], [HS_E, HS_S], [HS_W, HS_S]] },
+      hs: { type: 'raster', tiles: [HS_TILES], tileSize: 256, minzoom: 10, maxzoom: 17,
+            bounds: [HS_W, HS_S, HS_E, HS_N] },
+      tint: { type: 'raster', tiles: [VEG_TILES], tileSize: 256, minzoom: 10, maxzoom: 18,
+              bounds: [HS_W, HS_S, HS_E, HS_N] },
+      mrgcd: { type: 'raster', tiles: [MRGCD_TILES], tileSize: 256, minzoom: 10, maxzoom: 17, bounds: MRGCD_BOUNDS },
       ...F1934_SOURCES,
       ...F1888_SOURCES
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#ffffff' } },
-      { id: 'hillshade', type: 'raster', source: 'hs', paint: { 'raster-fade-duration': 0 } },
-      // tinted copy of the relief, drawn over the grey one; the toggle just hides it
-      { id: 'tint', type: 'raster', source: 'tint', paint: { 'raster-fade-duration': 0 },
-        metadata: { 'bareabq:group': G_TINT } },
+      // Surfaces (setSurface shows one choice; hidden layers request no tiles). All start hidden except vegetation.
+      // grey relief: the "Relief" choice, and under the MRGCD maps outside the sheets
+      { id: 'hillshade', type: 'raster', source: 'hs', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
+      // vegetation surface (texture already multiplied by the relief)
+      { id: 'tint', type: 'raster', source: 'tint', paint: { 'raster-fade-duration': 0 } },
+      // MRGCD maps (already multiplied by the relief), over the grey relief
+      { id: 'mrgcd', type: 'raster', source: 'mrgcd', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
       ...F1888_LAYERS,
       ...F1934_LAYERS
     ]
@@ -285,7 +344,7 @@ const labelStyle = {
     // against the 2026 labels. Part of the "1934 features" toggle.
     { id: 'label-landmarks', type: 'symbol', source: 'landmarks', minzoom: 11, metadata: grp(G_1934),
       filter: ['all', ['has', 'label'], ['!=', ['get', 'label'], '']],
-      layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Italic'],
+      layout: { visibility: 'none', 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Italic'],
                 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 15, 13],
                 'text-max-width': 8, 'text-anchor': 'center' },
       paint: txtPaint(LANDMARK) },
@@ -317,7 +376,7 @@ main.on('load', sync);
 // ---- toggles: find layers by metadata group, across all three maps ----
 // (a group can span maps: "1934 features" = main-map layers + landmark labels in the label map)
 const overlayEl = document.getElementById('overlay');
-const state = { [G_TINT]: true, [G_1934]: true, [G_1888]: false, [G_SW]: false, [G_B]: false };   // tint + 1934 on; 1888 and 2026 off
+const state = { [G_1934]: false, [G_1888]: false, [G_SW]: false, [G_B]: false };   // all feature layers start off
 // Run fn once the map's first 'load' has fired. (Not isStyleLoaded(): that is also false while tiles are
 // still loading, and 'load' never fires again, so a toggle made then was silently dropped.)
 const ready = new WeakSet();
@@ -331,8 +390,19 @@ function applyGroup(g) {
   });
   overlayEl.style.display = (state[G_SW] || state[G_B]) ? '' : 'none';   // skip the blend when empty
 }
-applyGroup(G_TINT); applyGroup(G_1934); applyGroup(G_1888); applyGroup(G_SW); applyGroup(G_B);   // buildings stay off: no UI toggle for now
-document.getElementById('tg-tint').addEventListener('change', e => { state[G_TINT] = e.target.checked; applyGroup(G_TINT); });
+// Surface: one choice at a time. veg = vegetation only (relief baked in); relief = grey relief only;
+// mrgcd = MRGCD maps over the grey relief (relief shows outside the sheets).
+const SURFACE_LAYERS = { veg: ['tint'], relief: ['hillshade'], mrgcd: ['hillshade', 'mrgcd'] };
+function setSurface(s) {
+  whenLoaded(main, () => {
+    for (const id of ['hillshade', 'tint', 'mrgcd'])
+      main.setLayoutProperty(id, 'visibility', SURFACE_LAYERS[s].includes(id) ? 'visible' : 'none');
+  });
+}
+applyGroup(G_1934); applyGroup(G_1888); applyGroup(G_SW); applyGroup(G_B);   // buildings stay off: no UI toggle for now
+for (const r of document.querySelectorAll('input[name=surface]'))
+  r.addEventListener('change', e => { if (e.target.checked) setSurface(e.target.value); });
+setSurface(document.querySelector('input[name=surface]:checked').value);   // browsers may restore a choice on reload
 document.getElementById('tg-' + G_SW).addEventListener('change', e => { state[G_SW] = e.target.checked; applyGroup(G_SW); });
 // one legend for both eras (same symbols): dimmed only when both are off
 const dimLegend = () => document.getElementById('legend').classList.toggle('off', !state[G_1934] && !state[G_1888]);
@@ -342,6 +412,7 @@ document.getElementById('tg-f1934').addEventListener('change', e => {
 document.getElementById('tg-f1888').addEventListener('change', e => {
   state[G_1888] = e.target.checked; applyGroup(G_1888); dimLegend();
 });
+dimLegend();   // both start off
 
 // ---- 3D terrain: same DEM source on all three maps, so draped lines and labels sit on the surface ----
 const demSrc = { type: 'raster-dem', url: DEM_URL, encoding: 'terrarium', tileSize: 256 };
