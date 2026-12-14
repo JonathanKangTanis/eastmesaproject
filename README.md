@@ -20,7 +20,6 @@ The three surfaces (rendered vegetation communities, topographic relief, 1927 MR
 - 1934 features: digitized from USGS 1:24,000 topographic quadrangles (1934); 1888 features from USGS topographic maps (1888); USGS Historical Topographic Map Collection.
 - Topographic relief: elevation from the 1934 contours; 1 m surface detail synthesized from USGS 3DEP lidar; levees, ditches and railroad modelled.
 - Rendered vegetation communities and floodplain field layout: modelled reconstruction, not mapped.
-- Elevation change, 1934 to today: USGS 3DEP lidar (FEMA 2016, MRCOG 2018) minus the 1934 contour elevations, 3 m.
 - 1927 MRGCD Maps: Middle Rio Grande Conservancy District property maps (1927), courtesy of the MRGCD GIS Department; georeferenced and stitched for this project.
 - 2026 features: © OpenStreetMap contributors (ODbL), via Protomaps.
 

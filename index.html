@@ -24,12 +24,6 @@
   #panel input[type=range] { width: 100%; }
   #panel .note { color: #666; font-size: 11px; margin-top: 6px; }
   #panel hr { border: 0; border-top: 1px solid #ddd; margin: 8px 0 6px; }
-  #diff-legend { margin: 2px 0 6px 22px; font-size: 11px; color: #333; }
-  /* stops match scripts/web/diff1934_colors.txt over -20..+20 ft */
-  #diff-legend .bar { height: 10px; border: 1px solid #bbb; background: linear-gradient(90deg,
-    #b2182b 0%, #e08264 20%, #f2f0eb 37.5%, #f2f0eb 62.5%, #67a9cf 80%, #2166ac 100%); }
-  #diff-legend .ticks, #diff-legend .ends { display: flex; justify-content: space-between; }
-  #diff-legend .note { margin-top: 3px; }
   /* No 3D on phones for now (narrow portrait screens, or short touch screens = landscape phones) */
   @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) { #row-3d { display: none; } }
   #legend { list-style: none; margin: 2px 0 8px 22px; padding: 0; font-size: 12px; color: #333; }
@@ -90,13 +84,6 @@
     <!-- one surface at a time (setSurface below) -->
     <label><input type="radio" name="surface" value="veg" checked> Rendered vegetation communities</label>
     <label><input type="radio" name="surface" value="relief"> Topographic relief</label>
-    <label><input type="radio" name="surface" value="diff"> Elevation change, 1934 to today</label>
-    <div id="diff-legend" hidden>
-      <div class="bar"></div>
-      <div class="ticks"><span>&minus;20 ft</span><span>&plusmn;5 ft</span><span>+20 ft</span></div>
-      <div class="ends"><span>lower today</span><span>higher today</span></div>
-      <div class="note">Modern lidar minus 1934 contours. Includes errors in the 1934 data. No lidar in white areas.</div>
-    </div>
     <label><input type="radio" name="surface" value="mrgcd"> 1927 MRGCD Maps</label>
     <hr>
     <label><input type="checkbox" id="tg-f1934"> 1934 features</label>
@@ -135,8 +122,6 @@ const VEG_TILES = TILE_BASE + 'emp_surface_burn1_tex3_z18_20261213/{z}/{x}/{y}.w
 // 1927 MRGCD Maps: mosaic v1 (data/geo/mrgcd_mosaic/) multiplied onto the same relief, unshaded west of it; transparent outside the sheets, z10-17
 const MRGCD_TILES = TILE_BASE + 'emp_mrgcd1927_v1_burn1_20261213/{z}/{x}/{y}.webp';
 const MRGCD_BOUNDS = [-106.7511936, 34.9967469, -106.5596088, 35.2526206];
-// Elevation change: data/geo/workLidar/diff_lidar_minus_1934_3m_ft_dc.tif coloured (diff1934_colors.txt), 3 m, not shaded, z10-16
-const DIFF_TILES = TILE_BASE + 'emp_diff1934_v1_20261214/{z}/{x}/{y}.webp';
 const PM_URL = 'pmtiles://' + BASE + 'data/protomaps_abq_20261206.pmtiles';
 // Terrain for the 3D toggle: Terrarium-encoded DEM (mosaic v4 sm3, metres), z8-14 (scripts/web/terrain_tiles.py)
 const DEM_URL = 'pmtiles://' + BASE + 'data/terrain_east_v4.pmtiles';
@@ -156,7 +141,6 @@ const CREDITS = [
   'Relief: elevation from the 1934 contours; 1 m surface detail synthesized from USGS 3DEP lidar; levees, ditches and railroad modelled',
   'Rendered vegetation communities and floodplain field layout: modelled reconstruction, not mapped',
   '1927 MRGCD Maps: Middle Rio Grande Conservancy District property maps (1927), courtesy of the MRGCD GIS Department; georeferenced and stitched for this project',
-  'Elevation change: USGS 3DEP lidar (FEMA 2016, MRCOG 2018) minus 1934 contour elevations',
   '2026 features: <a href="https://protomaps.com" target="_blank">Protomaps</a> (build 2026-12-06), © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
   'Fonts: Noto Sans',
 ].join(' | ');
@@ -231,8 +215,6 @@ const main = new maplibregl.Map({
       tint: { type: 'raster', tiles: [VEG_TILES], tileSize: 256, minzoom: 10, maxzoom: 18,
               bounds: [HS_W, HS_S, HS_E, HS_N] },
       mrgcd: { type: 'raster', tiles: [MRGCD_TILES], tileSize: 256, minzoom: 10, maxzoom: 17, bounds: MRGCD_BOUNDS },
-      diff: { type: 'raster', tiles: [DIFF_TILES], tileSize: 256, minzoom: 10, maxzoom: 16, bounds: [HS_W, HS_S, HS_E, HS_N] },
-      diff_lo: { type: 'raster', tiles: [DIFF_TILES], tileSize: 256, minzoom: 10, maxzoom: 13, bounds: [HS_W, HS_S, HS_E, HS_N] },
       // Low-res backing copies (same tiles, z10-13 only: a few dozen, loaded once). In 3D MapLibre drops tiles that
       // leave the view and re-fetches them (0.4-5 s from the Worker); without these the gaps showed white.
       hs_lo: { type: 'raster', tiles: [HS_TILES], tileSize: 256, minzoom: 10, maxzoom: 13, bounds: [HS_W, HS_S, HS_E, HS_N] },
@@ -248,8 +230,6 @@ const main = new maplibregl.Map({
       { id: 'hillshade-lo', type: 'raster', source: 'hs_lo', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
       { id: 'hillshade', type: 'raster', source: 'hs', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
       // vegetation surface (texture already multiplied by the relief)
-      { id: 'diff-lo', type: 'raster', source: 'diff_lo', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
-      { id: 'diff', type: 'raster', source: 'diff', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0 } },
       { id: 'tint-lo', type: 'raster', source: 'tint_lo', paint: { 'raster-fade-duration': 0 } },
       { id: 'tint', type: 'raster', source: 'tint', paint: { 'raster-fade-duration': 0 } },
       // MRGCD maps (already multiplied by the relief), over the grey relief
@@ -421,15 +401,11 @@ function applyGroup(g) {
 }
 // Surface: one choice at a time. veg = vegetation only (relief baked in); relief = grey relief only;
 // mrgcd = MRGCD maps over the grey relief (relief shows outside the sheets).
-const SURFACE_LAYERS = { veg: ['tint-lo', 'tint'], relief: ['hillshade-lo', 'hillshade'], diff: ['diff-lo', 'diff'],
+const SURFACE_LAYERS = { veg: ['tint-lo', 'tint'], relief: ['hillshade-lo', 'hillshade'],
                          mrgcd: ['hillshade-lo', 'hillshade', 'mrgcd-lo', 'mrgcd'] };
 function setSurface(s) {
-  document.getElementById('diff-legend').hidden = s !== 'diff';
-  if (s === 'diff') {   // modern streets explain most of the change: switch 2026 features on (user can switch them off)
-    document.getElementById('tg-' + G_SW).checked = true; state[G_SW] = true; applyGroup(G_SW);
-  }
   whenLoaded(main, () => {
-    for (const id of ['hillshade-lo', 'hillshade', 'diff-lo', 'diff', 'tint-lo', 'tint', 'mrgcd-lo', 'mrgcd'])
+    for (const id of ['hillshade-lo', 'hillshade', 'tint-lo', 'tint', 'mrgcd-lo', 'mrgcd'])
       main.setLayoutProperty(id, 'visibility', SURFACE_LAYERS[s].includes(id) ? 'visible' : 'none');
   });
 }
